@@ -18,6 +18,7 @@ from .api_types import (
 from .freeipa import FreeIPADirectory
 from .dns_types import DNSRecord, DNSRecordCreate, DNSZoneCreate
 from .certificate_types import CertificateRecord, CertificateRequest, CertificateRequestResult
+from .audit import actor_from_authorization, emit_api_event, new_request_id
 
 
 password_hasher = PasswordHash.recommended()
@@ -184,6 +185,31 @@ def create_app(directory: DirectoryProvider | None = None) -> FastAPI:
 
     def get_directory() -> DirectoryProvider:
         return app.state.directory
+
+    @app.middleware("http")
+    async def audit_api_requests(request, call_next):
+        # Keep health probes out of the security audit stream.
+        if not request.url.path.startswith("/api/v1/"):
+            return await call_next(request)
+
+        request_id = new_request_id()
+        status_code = 500
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+            response.headers["X-Request-ID"] = request_id
+            return response
+        finally:
+            # Use the registered route template, never a path containing user
+            # supplied object names. No body, query string, cookie or token is logged.
+            route = getattr(request.scope.get("route"), "path", "unmatched")
+            emit_api_event(
+                request_id=request_id,
+                actor=actor_from_authorization(request.headers.get("authorization")),
+                method=request.method,
+                route=route,
+                status_code=status_code,
+            )
 
     def map_directory_error(error: DirectoryError):
         if isinstance(error, DirectoryUnavailable):
