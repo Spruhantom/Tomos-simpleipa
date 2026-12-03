@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import socket
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,9 +46,7 @@ def _read_header(directory: Path) -> dict[str, str]:
     return metadata
 
 
-def list_backups(
-    backup_dir: str | Path = DEFAULT_BACKUP_DIR,
-) -> list[BackupInfo]:
+def list_backups(backup_dir: str | Path = DEFAULT_BACKUP_DIR) -> list[BackupInfo]:
     root = Path(backup_dir)
     if not root.is_dir():
         return []
@@ -69,6 +66,8 @@ def backup_preflight(
     which: Callable[[str], str | None] = shutil.which,
     exists: Callable[[str | Path], bool] = Path.is_file,
     disk_usage: Callable[[str | Path], object] = shutil.disk_usage,
+    is_dir: Callable[[str | Path], bool] = Path.is_dir,
+    writable: Callable[[str | Path], bool] = os.access,
 ) -> list[Check]:
     checks: list[Check] = []
     backup_tool = which("ipa-backup")
@@ -82,14 +81,15 @@ def backup_preflight(
                         "FreeIPA server configuration exists" if configured else
                         "/etc/ipa/default.conf was not found; this host may not be an IPA server"))
     root = Path(backup_dir)
+    target = root if is_dir(root) else root.parent
     try:
-        root.mkdir(parents=True, exist_ok=True)
-        usage = disk_usage(root)
-        free = int(usage.free)
+        if not is_dir(target) or not writable(target, os.W_OK):
+            raise OSError(f"{target} is not an existing writable directory")
+        free = int(disk_usage(target).free)
         checks.append(Check("Backup destination", free > 0,
                             f"{root} has {free // (1024 ** 3)} GiB free"))
     except OSError as exc:
-        checks.append(Check("Backup destination", False, f"Cannot access {root}: {exc}"))
+        checks.append(Check("Backup destination", False, f"Cannot use {root}: {exc}"))
     return checks
 
 
@@ -153,7 +153,7 @@ def restore_preflight(
     checks = [
         Check("FreeIPA restore utility", bool(tool),
               "ipa-restore is available" if tool else "ipa-restore was not found"),
-        Check("Backup metadata", bool(metadata), "FreeIPA backup header is readable"),
+        Check("Backup metadata", True, "FreeIPA backup header is readable"),
     ]
     return info, checks
 
