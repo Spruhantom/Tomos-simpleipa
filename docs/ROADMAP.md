@@ -20,7 +20,8 @@
 - [x] Document backup/restore safety model and operator workflow
 - [x] Add guarded interactive Ubuntu/Debian client enrolment wrapper
 - [ ] Execute real Ubuntu/Debian client enrolment in the disposable VM lab
-- [ ] Add multi-administrator RBAC, audit trail and production session hardening
+- [x] Add structured, secret-safe API request audit events (unit-tested)
+- [ ] Add multi-administrator RBAC, tamper-evident audit storage and production session hardening
 - [ ] Add replica and upgrade workflows
 
 ## Optional

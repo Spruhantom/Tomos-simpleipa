@@ -55,6 +55,10 @@ simpleipa restore apply --backup ipa-full-YYYY-MM-DD-HH-MM-SS
 
 Backup preflight is non-mutating. Creation and restore require interactive confirmation. Restore additionally requires typing the exact `RESTORE <backup-name>` phrase. A restore is disruptive; multi-master recovery must be planned across the deployment. FreeIPA enforces its own compatibility and restore constraints. The commands have mocked unit coverage; a real backup/restore drill in the disposable KVM/libvirt lab is still required before production use. SimpleIPA does not yet provide scheduled backups, remote storage, retention deletion, dashboard restore or automatic replica recovery. See [Backup and restore design](docs/BACKUP-RESTORE.md).
 
+## API audit logging
+
+The API emits structured JSON audit events for management requests, including a verified actor (when authenticated), route template, status and server-generated request ID. Credentials, tokens, request bodies and query strings are deliberately excluded. Events go to standard error for collection by systemd/journald or the deployment log collector. See [API audit logging](docs/AUDIT-LOGGING.md) for the event format and operational limits.
+
 ## Security boundaries
 
 - Never collect or store user passwords in configuration files.
