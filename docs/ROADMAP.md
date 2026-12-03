@@ -12,10 +12,12 @@
 - [x] Dashboard certificate request and inventory screens
 
 ## Next
-- [ ] Execute disposable KVM/libvirt integration lab on Rocky Linux and AlmaLinux, with Ubuntu and Debian clients
-- [ ] Add end-to-end DNS, Kerberos, TLS and client-enrolment acceptance checks
+- [ ] Implement guarded backup preflight, creation, inventory and restore CLI using FreeIPA's native tools
+- [ ] Add backup/restore command and metadata tests
+- [ ] Execute disposable KVM/libvirt backup-and-restore drill on Rocky Linux and AlmaLinux
+- [ ] Execute end-to-end DNS, Kerberos, TLS and client-enrolment acceptance checks
 - [x] Add dashboard DNS zone and record management screens
-- [ ] Add safe backup/restore and documented recovery workflow
+- [x] Document backup/restore safety model and operator workflow
 - [x] Add guarded interactive Ubuntu/Debian client enrolment wrapper
 - [ ] Execute real Ubuntu/Debian client enrolment in the disposable VM lab
 - [ ] Add multi-administrator RBAC, audit trail and production session hardening
