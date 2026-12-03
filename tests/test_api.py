@@ -54,7 +54,7 @@ class ApiTests(unittest.TestCase):
             response = self.client.get(
                 "/api/v1/users", headers={"Authorization": f"Bearer {token}"}
             )
-        event = json.loads(captured.output[0])
+        event = json.loads(captured.records[0].getMessage())
         self.assertEqual(event["event"], "api.request")
         self.assertEqual(event["actor"], "admin")
         self.assertEqual(event["method"], "GET")
