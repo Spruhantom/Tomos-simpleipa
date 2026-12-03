@@ -10,12 +10,14 @@
 - [x] Authenticated DNS zone and A/AAAA/CNAME/TXT record API (mock-tested; live DNS validation pending)
 - [x] Authenticated Dogtag certificate inventory and CSR request API (mock-tested; live CA validation pending)
 - [x] Dashboard certificate request and inventory screens
+- [x] Guarded FreeIPA-native backup creation, inventory and restore CLI (mock-tested; live recovery pending)
 
 ## Next
-- [ ] Execute disposable KVM/libvirt integration lab on Rocky Linux and AlmaLinux, with Ubuntu and Debian clients
-- [ ] Add end-to-end DNS, Kerberos, TLS and client-enrolment acceptance checks
+- [x] Add backup/restore command and metadata unit tests
+- [ ] Execute disposable KVM/libvirt backup-and-restore drill on Rocky Linux and AlmaLinux
+- [ ] Execute end-to-end DNS, Kerberos, TLS and client-enrolment acceptance checks
 - [x] Add dashboard DNS zone and record management screens
-- [ ] Add safe backup/restore and documented recovery workflow
+- [x] Document backup/restore safety model and operator workflow
 - [x] Add guarded interactive Ubuntu/Debian client enrolment wrapper
 - [ ] Execute real Ubuntu/Debian client enrolment in the disposable VM lab
 - [ ] Add multi-administrator RBAC, audit trail and production session hardening
