@@ -67,7 +67,7 @@ def backup_preflight(
     exists: Callable[[str | Path], bool] = Path.is_file,
     disk_usage: Callable[[str | Path], object] = shutil.disk_usage,
     is_dir: Callable[[str | Path], bool] = Path.is_dir,
-    writable: Callable[[str | Path], bool] = os.access,
+    writable: Callable[[str | Path, int], bool] = os.access,
 ) -> list[Check]:
     checks: list[Check] = []
     backup_tool = which("ipa-backup")
