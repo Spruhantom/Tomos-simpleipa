@@ -38,7 +38,22 @@ Install API test dependencies with `python -m pip install -e ".[test]"` and run 
 
 ## Rocky Linux / AlmaLinux server setup
 
-A guarded setup workflow is available: `simpleipa server preflight` checks Rocky/AlmaLinux prerequisites without changing the host, and `simpleipa server install` requires root and explicit confirmation before handing over to the interactive `ipa-server-install`. Ubuntu/Debian clients now have `simpleipa client preflight` and `simpleipa client enrol`; the latter installs `freeipa-client`, checks LDAP SRV discovery and launches interactive `ipa-client-install`. Credentials are entered locally and are never stored by SimpleIPA. See [Server setup](docs/SERVER-SETUP.md) and [Client enrolment](docs/CLIENT-ENROLMENT.md). A disposable KVM/libvirt end-to-end lab for Rocky/AlmaLinux plus Ubuntu/Debian is documented in [VM integration tests](docs/VM-INTEGRATION-TESTS.md); it must be run on a Linux host with libvirt before a live-install result can be claimed.
+A guarded setup workflow is available: `simpleipa server preflight` checks Rocky/AlmaLinux prerequisites without changing the host, and `simpleipa server install` requires root and explicit confirmation before handing over to the interactive `ipa-server-install`. Ubuntu/Debian clients have `simpleipa client preflight` and `simpleipa client enrol`; the latter installs `freeipa-client`, checks LDAP SRV discovery and launches interactive `ipa-client-install`. Credentials are entered locally and are never stored by SimpleIPA. See [Server setup](docs/SERVER-SETUP.md) and [Client enrolment](docs/CLIENT-ENROLMENT.md).
+
+## Backup and restore
+
+The guarded CLI wraps FreeIPA's own backup and restore tools; SimpleIPA does not copy LDAP databases or Dogtag state itself. Run locally as root on the FreeIPA server:
+
+```bash
+simpleipa backup preflight
+simpleipa backup create --type full
+simpleipa backup create --type data
+simpleipa backup list
+simpleipa restore preflight --backup ipa-full-YYYY-MM-DD-HH-MM-SS
+simpleipa restore apply --backup ipa-full-YYYY-MM-DD-HH-MM-SS
+```
+
+Backup preflight is non-mutating. Creation and restore require interactive confirmation. Restore additionally requires typing the exact `RESTORE <backup-name>` phrase. A restore is disruptive; multi-master recovery must be planned across the deployment. FreeIPA enforces its own compatibility and restore constraints. The commands have mocked unit coverage; a real backup/restore drill in the disposable KVM/libvirt lab is still required before production use. SimpleIPA does not yet provide scheduled backups, remote storage, retention deletion, dashboard restore or automatic replica recovery. See [Backup and restore design](docs/BACKUP-RESTORE.md).
 
 ## Security boundaries
 
