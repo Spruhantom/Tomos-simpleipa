@@ -67,7 +67,7 @@ class ApiTests(unittest.TestCase):
     def test_failed_authentication_is_audited_as_anonymous(self):
         with self.assertLogs("simpleipa.audit", level="INFO") as captured:
             response = self.client.get("/api/v1/users")
-        event = json.loads(captured.output[0])
+        event = json.loads(captured.records[0].getMessage())
         self.assertEqual(response.status_code, 401)
         self.assertEqual(event["actor"], "anonymous")
         self.assertEqual(event["status_code"], 401)
