@@ -10,10 +10,10 @@
 - [x] Authenticated DNS zone and A/AAAA/CNAME/TXT record API (mock-tested; live DNS validation pending)
 - [x] Authenticated Dogtag certificate inventory and CSR request API (mock-tested; live CA validation pending)
 - [x] Dashboard certificate request and inventory screens
+- [x] Guarded FreeIPA-native backup creation, inventory and restore CLI (mock-tested; live recovery pending)
 
 ## Next
-- [ ] Implement guarded backup preflight, creation, inventory and restore CLI using FreeIPA's native tools
-- [ ] Add backup/restore command and metadata tests
+- [x] Add backup/restore command and metadata unit tests
 - [ ] Execute disposable KVM/libvirt backup-and-restore drill on Rocky Linux and AlmaLinux
 - [ ] Execute end-to-end DNS, Kerberos, TLS and client-enrolment acceptance checks
 - [x] Add dashboard DNS zone and record management screens
