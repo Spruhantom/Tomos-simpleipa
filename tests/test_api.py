@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from unittest.mock import patch
@@ -46,6 +47,30 @@ class ApiTests(unittest.TestCase):
 
     def test_management_requires_bearer_token(self):
         self.assertEqual(self.client.get("/api/v1/users").status_code, 401)
+
+    def test_api_request_audit_records_verified_actor_and_route_only(self):
+        token = self.login().json()["access_token"]
+        with self.assertLogs("simpleipa.audit", level="INFO") as captured:
+            response = self.client.get(
+                "/api/v1/users", headers={"Authorization": f"Bearer {token}"}
+            )
+        event = json.loads(captured.output[0])
+        self.assertEqual(event["event"], "api.request")
+        self.assertEqual(event["actor"], "admin")
+        self.assertEqual(event["method"], "GET")
+        self.assertEqual(event["route"], "/api/v1/users")
+        self.assertEqual(event["status_code"], 200)
+        self.assertEqual(response.headers["X-Request-ID"], event["request_id"])
+        self.assertNotIn(token, captured.output[0])
+        self.assertNotIn("correct horse battery staple", captured.output[0])
+
+    def test_failed_authentication_is_audited_as_anonymous(self):
+        with self.assertLogs("simpleipa.audit", level="INFO") as captured:
+            response = self.client.get("/api/v1/users")
+        event = json.loads(captured.output[0])
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(event["actor"], "anonymous")
+        self.assertEqual(event["status_code"], 401)
 
     def test_expired_or_invalid_token_rejected(self):
         self.assertEqual(self.client.get("/api/v1/users", headers={"Authorization": "Bearer invalid"}).status_code, 401)
