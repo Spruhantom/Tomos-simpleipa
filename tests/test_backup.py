@@ -14,7 +14,9 @@ from simpleipa.server_setup import Check
 class BackupTests(unittest.TestCase):
     def test_preflight_is_read_only(self):
         with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp) / "not-created" / "backup"
+            parent = Path(tmp) / "existing-parent"
+            parent.mkdir()
+            target = parent / "backup"
             checks = backup_preflight(
                 backup_dir=target,
                 which=lambda name: f"/usr/sbin/{name}",
