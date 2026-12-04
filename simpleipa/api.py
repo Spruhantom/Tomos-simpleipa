@@ -208,7 +208,7 @@ def _jwt_settings() -> tuple[str, dict[str, dict[str, str]]]:
         if username and password_hash:
             accounts[username] = {"password_hash": password_hash, "role": "super_admin"}
 
-    if len(secret) < 32 or not accounts:
+    if len(secret) < 32:
         raise HTTPException(status_code=503, detail="Administrator authentication is not configured securely")
     try:
         accounts = load_accounts(accounts)
