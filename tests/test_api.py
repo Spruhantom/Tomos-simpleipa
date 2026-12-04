@@ -116,18 +116,68 @@ class ApiTests(unittest.TestCase):
             })
             self.assertEqual(response.status_code, 201)
 
-    def test_role_changes_take_effect_without_trusting_token_role_claim(self):
+    def test_role_changes_revoke_existing_sessions(self):
         accounts = self.configured_accounts()
         with patch.dict(os.environ, {"SIMPLEIPA_ADMIN_ACCOUNTS": json.dumps(accounts)}):
             token = self.token_for("user-admin", "user-admin-password")
-        accounts["user-admin"]["role"] = "read_only"
+            root_token = self.token_for("root-admin", "root-admin-password")
+        changed = self.client.patch(
+            "/api/v1/admins/user-admin",
+            headers={"Authorization": f"Bearer {root_token}"},
+            json={"role": "read_only"},
+        )
+        self.assertEqual(changed.status_code, 200)
+        response = self.client.get("/api/v1/users", headers={"Authorization": f"Bearer {token}"})
+        self.assertEqual(response.status_code, 401)
+
+    def test_super_admin_can_create_and_list_administrators(self):
+        token = self.login().json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+        created = self.client.post("/api/v1/admins", headers=headers, json={
+            "username": "dns-helper", "password": "a-long-secure-password", "role": "dns_manager"
+        })
+        self.assertEqual(created.status_code, 201)
+        self.assertNotIn("password_hash", created.json())
+        listed = self.client.get("/api/v1/admins", headers=headers)
+        self.assertEqual(listed.status_code, 200)
+        self.assertIn("dns-helper", [account["username"] for account in listed.json()])
+        self.assertEqual(self.login_as("dns-helper", "a-long-secure-password").status_code, 200)
+
+    def test_non_super_admin_cannot_manage_administrators(self):
+        accounts = self.configured_accounts()
         with patch.dict(os.environ, {"SIMPLEIPA_ADMIN_ACCOUNTS": json.dumps(accounts)}):
-            response = self.client.post(
-                "/api/v1/users", headers={"Authorization": f"Bearer {token}"}, json={
-                    "username": "blocked", "given_name": "Blocked", "family_name": "User"
-                }
-            )
-            self.assertEqual(response.status_code, 403)
+            token = self.token_for("user-admin", "user-admin-password")
+        response = self.client.get("/api/v1/admins", headers={"Authorization": f"Bearer {token}"})
+        self.assertEqual(response.status_code, 403)
+
+    def test_disabling_admin_invalidates_existing_session(self):
+        token = self.login().json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+        self.assertEqual(self.client.patch("/api/v1/admins/admin", headers=headers,
+                                           json={"enabled": False}).status_code, 400)
+        created = self.client.post("/api/v1/admins", headers=headers, json={
+            "username": "temporary", "password": "a-long-secure-password", "role": "read_only"
+        })
+        self.assertEqual(created.status_code, 201)
+        temporary = self.login_as("temporary", "a-long-secure-password").json()["access_token"]
+        disabled = self.client.patch("/api/v1/admins/temporary", headers=headers, json={"enabled": False})
+        self.assertEqual(disabled.status_code, 200)
+        self.assertEqual(self.client.get("/api/v1/users", headers={"Authorization": f"Bearer {temporary}"}).status_code, 401)
+
+    def test_password_change_invalidates_existing_session(self):
+        token = self.login().json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+        changed = self.client.patch("/api/v1/admins/admin", headers=headers,
+                                    json={"password": "a-new-secure-password"})
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(self.client.get("/api/v1/users", headers=headers).status_code, 401)
+        self.assertEqual(self.login_as("admin", "a-new-secure-password").status_code, 200)
+
+    def test_super_admin_cannot_demote_own_account(self):
+        token = self.login().json()["access_token"]
+        response = self.client.patch("/api/v1/admins/admin", headers={"Authorization": f"Bearer {token}"},
+                                     json={"role": "administrator"})
+        self.assertEqual(response.status_code, 400)
 
     def test_invalid_role_configuration_fails_closed(self):
         accounts = {"operator": {"password_hash": "not-empty", "role": "owner"}}
