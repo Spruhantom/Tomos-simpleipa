@@ -173,7 +173,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/v1/users", headers=headers).status_code, 401)
         self.assertEqual(self.login_as("admin", "a-new-secure-password").status_code, 200)
 
-    def test_cannot_demote_last_super_admin(self):
+    def test_super_admin_cannot_demote_own_account(self):
         token = self.login().json()["access_token"]
         response = self.client.patch("/api/v1/admins/admin", headers={"Authorization": f"Bearer {token}"},
                                      json={"role": "administrator"})
