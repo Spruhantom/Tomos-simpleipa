@@ -69,8 +69,16 @@ part of this increment.
   editing JWT claims cannot grant additional permissions.
 - Removing an account or lowering its role invalidates its previous access
   immediately on subsequent API requests.
-- Sessions remain short-lived (15 minutes). There is no refresh-token or
-  session-revocation store yet.
+- Sessions remain short-lived (15 minutes). `POST /api/v1/auth/logout` revokes
+  the presented session immediately using a persistent SQLite revocation store.
+- The revocation database is shared by API workers and survives restarts. Set
+  `SIMPLEIPA_SESSION_DB` to a protected persistent path; the default is
+  `/var/lib/simpleipa/sessions.sqlite3`. The service account must be able to
+  create the parent directory. The database file is restricted to owner access
+  where the operating system permits.
+- Logout revokes only the current token. Password changes and administrator
+  disablement still require changing the configured account; dedicated
+  all-session administrative workflows are not yet implemented.
 - Account provisioning is currently operator-managed configuration, not a
   dashboard workflow. The API does not expose password hashes or account
   configuration.

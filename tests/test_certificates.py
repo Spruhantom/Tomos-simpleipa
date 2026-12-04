@@ -1,4 +1,5 @@
 import os
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -35,9 +36,12 @@ class CertificateValidationTests(unittest.TestCase):
 
 class CertificateAPITests(unittest.TestCase):
     def setUp(self):
+        self.session_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.session_dir.cleanup)
         self.directory = MemoryDirectory()
         self.client = TestClient(create_app(self.directory))
         self.env = patch.dict(os.environ, {
+            "SIMPLEIPA_SESSION_DB": os.path.join(self.session_dir.name, "sessions.sqlite3"),
             "SIMPLEIPA_ADMIN_USERNAME": "admin",
             "SIMPLEIPA_ADMIN_PASSWORD_HASH": PasswordHash.recommended().hash("correct horse battery staple"),
             "SIMPLEIPA_JWT_SECRET": "test-secret-material-at-least-32-characters",

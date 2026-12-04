@@ -8,7 +8,7 @@ from typing import Protocol
 from uuid import uuid4
 
 import jwt
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from pwdlib import PasswordHash
 from pydantic import BaseModel, Field
 
@@ -20,6 +20,7 @@ from .freeipa import FreeIPADirectory
 from .dns_types import DNSRecord, DNSRecordCreate, DNSZoneCreate
 from .certificate_types import CertificateRecord, CertificateRequest, CertificateRequestResult
 from .audit import actor_from_authorization, emit_api_event, new_request_id
+from .session_store import is_session_revoked, revoke_session
 
 
 password_hasher = PasswordHash.recommended()
@@ -199,28 +200,34 @@ def _jwt_settings() -> tuple[str, dict[str, dict[str, str]]]:
     return secret, accounts
 
 
+def require_principal(authorization: str | None = Header(default=None)) -> Principal:
+    secret, accounts = _jwt_settings()
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(status_code=401, detail="Bearer token required")
+    try:
+        claims = jwt.decode(
+            token, secret, algorithms=["HS256"], issuer="simpleipa",
+            audience="simpleipa-admin",
+            options={"require": ["exp", "iat", "sub", "iss", "aud", "jti"]},
+        )
+    except jwt.PyJWTError as exc:
+        raise HTTPException(status_code=401, detail="Invalid or expired session") from exc
+    subject = claims.get("sub")
+    jti = claims.get("jti")
+    account = accounts.get(subject) if isinstance(subject, str) else None
+    if account is None:
+        raise HTTPException(status_code=401, detail="Administrator account is no longer configured")
+    if not isinstance(jti, str) or is_session_revoked(jti):
+        raise HTTPException(status_code=401, detail="Session has been revoked")
+    return Principal(subject=subject, role=account["role"])
+
+
 def require_permission(permission: str):
-    def dependency(authorization: str | None = Header(default=None)) -> Principal:
-        secret, accounts = _jwt_settings()
-        scheme, _, token = (authorization or "").partition(" ")
-        if scheme.lower() != "bearer" or not token:
-            raise HTTPException(status_code=401, detail="Bearer token required")
-        try:
-            claims = jwt.decode(
-                token, secret, algorithms=["HS256"], issuer="simpleipa",
-                audience="simpleipa-admin",
-                options={"require": ["exp", "iat", "sub", "iss", "aud"]},
-            )
-        except jwt.PyJWTError as exc:
-            raise HTTPException(status_code=401, detail="Invalid or expired session") from exc
-        subject = claims.get("sub")
-        account = accounts.get(subject) if isinstance(subject, str) else None
-        if account is None:
-            raise HTTPException(status_code=401, detail="Administrator account is no longer configured")
-        role = account["role"]
-        if permission not in PERMISSIONS[role]:
+    def dependency(principal: Principal = Depends(require_principal)) -> Principal:
+        if permission not in PERMISSIONS[principal.role]:
             raise HTTPException(status_code=403, detail="Insufficient administrator permissions")
-        return Principal(subject=subject, role=role)
+        return principal
     return dependency
 
 
@@ -281,10 +288,25 @@ def create_app(directory: DirectoryProvider | None = None) -> FastAPI:
         now = datetime.now(timezone.utc)
         token = jwt.encode(
             {"sub": data.username, "iss": "simpleipa", "aud": "simpleipa-admin",
-             "iat": now, "exp": now + timedelta(minutes=15)},
+             "jti": str(uuid4()), "iat": now, "exp": now + timedelta(minutes=15)},
             secret, algorithm="HS256",
         )
         return {"access_token": token, "token_type": "bearer", "expires_in": 900}
+
+    @app.post("/api/v1/auth/logout", status_code=204)
+    def logout(principal: Principal = Depends(require_principal),
+               authorization: str | None = Header(default=None)):
+        secret, _ = _jwt_settings()
+        _scheme, _, token = (authorization or "").partition(" ")
+        claims = jwt.decode(
+            token, secret, algorithms=["HS256"], issuer="simpleipa",
+            audience="simpleipa-admin",
+            options={"require": ["exp", "iat", "sub", "iss", "aud", "jti"]},
+        )
+        if claims.get("sub") != principal.subject:
+            raise HTTPException(status_code=401, detail="Invalid session")
+        revoke_session(claims["jti"], int(claims["exp"]))
+        return Response(status_code=204)
 
     @app.get("/api/v1/users", response_model=list[UserRecord])
     def list_users(_: Principal = Depends(require_permission("users.read")), db: DirectoryProvider = Depends(get_directory)):
