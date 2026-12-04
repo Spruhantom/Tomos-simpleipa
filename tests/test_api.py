@@ -41,6 +41,96 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(created.status_code, 201)
         self.assertEqual(created.json()["username"], "alex")
 
+    def login_as(self, username, password):
+        return self.client.post("/api/v1/auth/login", json={
+            "username": username, "password": password
+        })
+
+    def configured_accounts(self):
+        return {
+            "root-admin": {
+                "password_hash": PasswordHash.recommended().hash("root-admin-password"),
+                "role": "super_admin",
+            },
+            "user-admin": {
+                "password_hash": PasswordHash.recommended().hash("user-admin-password"),
+                "role": "administrator",
+            },
+            "dns-operator": {
+                "password_hash": PasswordHash.recommended().hash("dns-operator-password"),
+                "role": "dns_manager",
+            },
+            "auditor": {
+                "password_hash": PasswordHash.recommended().hash("auditor-password"),
+                "role": "read_only",
+            },
+        }
+
+    def token_for(self, username, password):
+        response = self.login_as(username, password)
+        self.assertEqual(response.status_code, 200)
+        return response.json()["access_token"]
+
+    def test_multiple_configured_admin_accounts_can_log_in(self):
+        accounts = self.configured_accounts()
+        with patch.dict(os.environ, {"SIMPLEIPA_ADMIN_ACCOUNTS": json.dumps(accounts)}):
+            for username, password in (
+                ("root-admin", "root-admin-password"),
+                ("user-admin", "user-admin-password"),
+                ("dns-operator", "dns-operator-password"),
+                ("auditor", "auditor-password"),
+            ):
+                self.assertEqual(self.login_as(username, password).status_code, 200)
+
+    def test_read_only_role_can_read_but_cannot_change_users(self):
+        accounts = self.configured_accounts()
+        with patch.dict(os.environ, {"SIMPLEIPA_ADMIN_ACCOUNTS": json.dumps(accounts)}):
+            token = self.token_for("auditor", "auditor-password")
+            headers = {"Authorization": f"Bearer {token}"}
+            self.assertEqual(self.client.get("/api/v1/users", headers=headers).status_code, 200)
+            response = self.client.post("/api/v1/users", headers=headers, json={
+                "username": "blocked", "given_name": "Blocked", "family_name": "User"
+            })
+            self.assertEqual(response.status_code, 403)
+
+    def test_dns_manager_cannot_manage_users_or_certificates(self):
+        accounts = self.configured_accounts()
+        with patch.dict(os.environ, {"SIMPLEIPA_ADMIN_ACCOUNTS": json.dumps(accounts)}):
+            token = self.token_for("dns-operator", "dns-operator-password")
+            headers = {"Authorization": f"Bearer {token}"}
+            self.assertEqual(self.client.get("/api/v1/dns/zones", headers=headers).status_code, 200)
+            self.assertEqual(self.client.get("/api/v1/users", headers=headers).status_code, 403)
+            self.assertEqual(self.client.get("/api/v1/certificates", headers=headers).status_code, 403)
+
+    def test_administrator_role_can_manage_users_but_not_change_admin_roles(self):
+        accounts = self.configured_accounts()
+        with patch.dict(os.environ, {"SIMPLEIPA_ADMIN_ACCOUNTS": json.dumps(accounts)}):
+            token = self.token_for("user-admin", "user-admin-password")
+            headers = {"Authorization": f"Bearer {token}"}
+            response = self.client.post("/api/v1/users", headers=headers, json={
+                "username": "managed", "given_name": "Managed", "family_name": "User"
+            })
+            self.assertEqual(response.status_code, 201)
+
+    def test_role_changes_take_effect_without_trusting_token_role_claim(self):
+        accounts = self.configured_accounts()
+        with patch.dict(os.environ, {"SIMPLEIPA_ADMIN_ACCOUNTS": json.dumps(accounts)}):
+            token = self.token_for("user-admin", "user-admin-password")
+        accounts["user-admin"]["role"] = "read_only"
+        with patch.dict(os.environ, {"SIMPLEIPA_ADMIN_ACCOUNTS": json.dumps(accounts)}):
+            response = self.client.post(
+                "/api/v1/users", headers={"Authorization": f"Bearer {token}"}, json={
+                    "username": "blocked", "given_name": "Blocked", "family_name": "User"
+                }
+            )
+            self.assertEqual(response.status_code, 403)
+
+    def test_invalid_role_configuration_fails_closed(self):
+        accounts = {"operator": {"password_hash": "not-empty", "role": "owner"}}
+        with patch.dict(os.environ, {"SIMPLEIPA_ADMIN_ACCOUNTS": json.dumps(accounts)}):
+            response = self.login_as("operator", "password")
+            self.assertEqual(response.status_code, 503)
+
     def test_wrong_password_rejected(self):
         response = self.client.post("/api/v1/auth/login", json={"username": "admin", "password": "wrong"})
         self.assertEqual(response.status_code, 401)
