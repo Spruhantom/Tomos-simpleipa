@@ -21,7 +21,8 @@
 - [x] Add guarded interactive Ubuntu/Debian client enrolment wrapper
 - [ ] Execute real Ubuntu/Debian client enrolment in the disposable VM lab
 - [x] Add structured, secret-safe API request audit events (unit-tested)
-- [ ] Add multi-administrator RBAC, tamper-evident audit storage and production session hardening
+- [x] Add configured multi-administrator roles and API permission enforcement (automated tests added)
+- [ ] Add Super Admin-only administrator lifecycle management, session revocation and tamper-evident audit storage
 - [ ] Add replica and upgrade workflows
 
 ## Optional
