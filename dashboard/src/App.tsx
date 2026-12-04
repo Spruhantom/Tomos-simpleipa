@@ -75,12 +75,13 @@ export default function App() {
     catch(e){setNotice(e instanceof Error?e.message:"Could not verify audit chain.");}finally{setBusy(false);}
   }
   async function signOut(){
-    const activeToken=token;
-    try{await fetch(`${API}/api/v1/auth/logout`,{method:"POST",headers:{Authorization:`Bearer ${activeToken}`}});}
+    const activeToken=token;let revoked=false;
+    try{const response=await fetch(`${API}/api/v1/auth/logout`,{method:"POST",headers:{Authorization:`Bearer ${activeToken}`}});revoked=response.ok;}
+    catch{revoked=false;}
     finally{
       setToken("");setUsers([]);setGroups([]);setZones([]);setRecords([]);setCertificates([]);setAdmins([]);setAuditEvents([]);
       setAuditVerification(null);setCanManageAdmins(false);setSelectedZone("");setShowCreate(false);setTab("users");
-      setNotice("Signed out. Your server-side session has been revoked.");
+      setNotice(revoked?"Signed out. Your server-side session has been revoked.":"Signed out locally; the server could not confirm session revocation.");
     }
   }
   const createLabel=tab==="users"?"Add user":tab==="groups"?"Add group":tab==="certificates"?"Request certificate":tab==="admins"?"Add administrator":zones.length?"Add record":"Add zone";
