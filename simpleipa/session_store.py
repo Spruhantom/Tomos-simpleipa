@@ -13,10 +13,6 @@ def _database_path() -> Path:
 def _connect() -> sqlite3.Connection:
     path = _database_path()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    try:
-        os.chmod(path.parent, 0o700)
-    except OSError:
-        pass
     connection = sqlite3.connect(path, timeout=5)
     try:
         os.chmod(path, 0o600)
@@ -39,19 +35,26 @@ def revoke_session(jti: str, expires_at: int) -> None:
     """Persist a token identifier until its original expiry."""
     if not jti or len(jti) > 128:
         raise ValueError("Invalid session identifier")
-    with _connect() as connection:
-        connection.execute("DELETE FROM revoked_sessions WHERE expires_at <= strftime('%s','now')")
-        connection.execute(
-            "INSERT OR REPLACE INTO revoked_sessions(jti, expires_at) VALUES (?, ?)",
-            (jti, expires_at),
-        )
+    connection = _connect()
+    try:
+        with connection:
+            connection.execute("DELETE FROM revoked_sessions WHERE expires_at <= strftime('%s','now')")
+            connection.execute(
+                "INSERT OR REPLACE INTO revoked_sessions(jti, expires_at) VALUES (?, ?)",
+                (jti, expires_at),
+            )
+    finally:
+        connection.close()
 
 
 def is_session_revoked(jti: str) -> bool:
     """Check revocation state on every request, across workers and restarts."""
-    with _connect() as connection:
+    connection = _connect()
+    try:
         row = connection.execute(
             "SELECT 1 FROM revoked_sessions WHERE jti = ? AND expires_at > strftime('%s','now')",
             (jti,),
         ).fetchone()
-    return row is not None
+        return row is not None
+    finally:
+        connection.close()
