@@ -1,6 +1,7 @@
 """Authenticated management API with a fail-closed FreeIPA provider boundary."""
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
@@ -147,31 +148,80 @@ class MemoryDirectory:
 
 class Principal(BaseModel):
     subject: str
+    role: str
 
 
-def _jwt_settings() -> tuple[str, str]:
+ROLES = {"super_admin", "administrator", "dns_manager", "read_only"}
+PERMISSIONS = {
+    "super_admin": {"users.read", "users.write", "groups.read", "groups.write",
+                    "dns.read", "dns.write", "certificates.read", "certificates.write"},
+    "administrator": {"users.read", "users.write", "groups.read", "groups.write",
+                      "dns.read", "dns.write", "certificates.read", "certificates.write"},
+    "dns_manager": {"dns.read", "dns.write"},
+    "read_only": {"users.read", "groups.read", "dns.read", "certificates.read"},
+}
+
+
+def _jwt_settings() -> tuple[str, dict[str, dict[str, str]]]:
+    """Load configured administrator identities; never accept roles from a token."""
     secret = os.getenv("SIMPLEIPA_JWT_SECRET", "")
-    username = os.getenv("SIMPLEIPA_ADMIN_USERNAME", "")
-    password_hash = os.getenv("SIMPLEIPA_ADMIN_PASSWORD_HASH", "")
-    if len(secret) < 32 or not username or not password_hash:
+    raw_accounts = os.getenv("SIMPLEIPA_ADMIN_ACCOUNTS", "")
+    accounts: dict[str, dict[str, str]] = {}
+    if raw_accounts:
+        try:
+            parsed = json.loads(raw_accounts)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=503, detail="Administrator account configuration is invalid") from exc
+        if not isinstance(parsed, dict):
+            raise HTTPException(status_code=503, detail="Administrator account configuration is invalid")
+        for username, account in parsed.items():
+            if (
+                not isinstance(username, str) or not username or len(username) > 128
+                or not isinstance(account, dict)
+                or not isinstance(account.get("password_hash"), str)
+                or not account["password_hash"]
+                or account.get("role") not in ROLES
+            ):
+                raise HTTPException(status_code=503, detail="Administrator account configuration is invalid")
+            accounts[username] = {
+                "password_hash": account["password_hash"],
+                "role": account["role"],
+            }
+    else:
+        # Backwards-compatible single-super-admin bootstrap.
+        username = os.getenv("SIMPLEIPA_ADMIN_USERNAME", "")
+        password_hash = os.getenv("SIMPLEIPA_ADMIN_PASSWORD_HASH", "")
+        if username and password_hash:
+            accounts[username] = {"password_hash": password_hash, "role": "super_admin"}
+
+    if len(secret) < 32 or not accounts:
         raise HTTPException(status_code=503, detail="Administrator authentication is not configured securely")
-    return secret, username
+    return secret, accounts
 
 
-def require_admin(authorization: str | None = Header(default=None)) -> Principal:
-    secret, _ = _jwt_settings()
-    scheme, _, token = (authorization or "").partition(" ")
-    if scheme.lower() != "bearer" or not token:
-        raise HTTPException(status_code=401, detail="Bearer token required")
-    try:
-        claims = jwt.decode(
-            token, secret, algorithms=["HS256"], issuer="simpleipa",
-            audience="simpleipa-admin",
-            options={"require": ["exp", "iat", "sub", "iss", "aud"]},
-        )
-    except jwt.PyJWTError as exc:
-        raise HTTPException(status_code=401, detail="Invalid or expired session") from exc
-    return Principal(subject=str(claims["sub"]))
+def require_permission(permission: str):
+    def dependency(authorization: str | None = Header(default=None)) -> Principal:
+        secret, accounts = _jwt_settings()
+        scheme, _, token = (authorization or "").partition(" ")
+        if scheme.lower() != "bearer" or not token:
+            raise HTTPException(status_code=401, detail="Bearer token required")
+        try:
+            claims = jwt.decode(
+                token, secret, algorithms=["HS256"], issuer="simpleipa",
+                audience="simpleipa-admin",
+                options={"require": ["exp", "iat", "sub", "iss", "aud"]},
+            )
+        except jwt.PyJWTError as exc:
+            raise HTTPException(status_code=401, detail="Invalid or expired session") from exc
+        subject = claims.get("sub")
+        account = accounts.get(subject) if isinstance(subject, str) else None
+        if account is None:
+            raise HTTPException(status_code=401, detail="Administrator account is no longer configured")
+        role = account["role"]
+        if permission not in PERMISSIONS[role]:
+            raise HTTPException(status_code=403, detail="Insufficient administrator permissions")
+        return Principal(subject=subject, role=role)
+    return dependency
 
 
 def create_app(directory: DirectoryProvider | None = None) -> FastAPI:
@@ -224,83 +274,83 @@ def create_app(directory: DirectoryProvider | None = None) -> FastAPI:
 
     @app.post("/api/v1/auth/login")
     def login(data: LoginRequest):
-        secret, username = _jwt_settings()
-        stored_hash = os.getenv("SIMPLEIPA_ADMIN_PASSWORD_HASH", "")
-        if data.username != username or not password_hasher.verify(data.password, stored_hash):
+        secret, accounts = _jwt_settings()
+        account = accounts.get(data.username)
+        if account is None or not password_hasher.verify(data.password, account["password_hash"]):
             raise HTTPException(status_code=401, detail="Invalid username or password")
         now = datetime.now(timezone.utc)
         token = jwt.encode(
-            {"sub": username, "iss": "simpleipa", "aud": "simpleipa-admin",
+            {"sub": data.username, "iss": "simpleipa", "aud": "simpleipa-admin",
              "iat": now, "exp": now + timedelta(minutes=15)},
             secret, algorithm="HS256",
         )
         return {"access_token": token, "token_type": "bearer", "expires_in": 900}
 
     @app.get("/api/v1/users", response_model=list[UserRecord])
-    def list_users(_: Principal = Depends(require_admin), db: DirectoryProvider = Depends(get_directory)):
+    def list_users(_: Principal = Depends(require_permission("users.read")), db: DirectoryProvider = Depends(get_directory)):
         try:
             return db.list_users()
         except DirectoryError as exc:
             map_directory_error(exc)
 
     @app.post("/api/v1/users", response_model=UserRecord, status_code=201)
-    def create_user(data: UserCreate, _: Principal = Depends(require_admin), db: DirectoryProvider = Depends(get_directory)):
+    def create_user(data: UserCreate, _: Principal = Depends(require_permission("users.write")), db: DirectoryProvider = Depends(get_directory)):
         try:
             return db.create_user(data)
         except DirectoryError as exc:
             map_directory_error(exc)
 
     @app.get("/api/v1/groups", response_model=list[GroupRecord])
-    def list_groups(_: Principal = Depends(require_admin), db: DirectoryProvider = Depends(get_directory)):
+    def list_groups(_: Principal = Depends(require_permission("groups.read")), db: DirectoryProvider = Depends(get_directory)):
         try:
             return db.list_groups()
         except DirectoryError as exc:
             map_directory_error(exc)
 
     @app.post("/api/v1/groups", response_model=GroupRecord, status_code=201)
-    def create_group(data: GroupCreate, _: Principal = Depends(require_admin), db: DirectoryProvider = Depends(get_directory)):
+    def create_group(data: GroupCreate, _: Principal = Depends(require_permission("groups.write")), db: DirectoryProvider = Depends(get_directory)):
         try:
             return db.create_group(data)
         except DirectoryError as exc:
             map_directory_error(exc)
 
     @app.get("/api/v1/dns/zones")
-    def list_dns_zones(_: Principal = Depends(require_admin), db: DirectoryProvider = Depends(get_directory)):
+    def list_dns_zones(_: Principal = Depends(require_permission("dns.read")), db: DirectoryProvider = Depends(get_directory)):
         try:
             return db.list_dns_zones()
         except DirectoryError as exc:
             map_directory_error(exc)
 
     @app.post("/api/v1/dns/zones", status_code=201)
-    def create_dns_zone(data: DNSZoneCreate, _: Principal = Depends(require_admin), db: DirectoryProvider = Depends(get_directory)):
+    def create_dns_zone(data: DNSZoneCreate, _: Principal = Depends(require_permission("dns.write")), db: DirectoryProvider = Depends(get_directory)):
         try:
             return db.create_dns_zone(data.name)
         except DirectoryError as exc:
             map_directory_error(exc)
 
     @app.get("/api/v1/dns/zones/{zone}/records", response_model=list[DNSRecord])
-    def list_dns_records(zone: str, name: str = "@", _: Principal = Depends(require_admin), db: DirectoryProvider = Depends(get_directory)):
+    def list_dns_records(zone: str, name: str = "@", _: Principal = Depends(require_permission("dns.read")), db: DirectoryProvider = Depends(get_directory)):
         try:
             return db.list_dns_records(zone, name)
         except DirectoryError as exc:
             map_directory_error(exc)
 
     @app.post("/api/v1/dns/zones/{zone}/records", response_model=DNSRecord, status_code=201)
-    def create_dns_record(zone: str, data: DNSRecordCreate, _: Principal = Depends(require_admin), db: DirectoryProvider = Depends(get_directory)):
+    def create_dns_record(zone: str, data: DNSRecordCreate, _: Principal = Depends(require_permission("dns.write")), db: DirectoryProvider = Depends(get_directory)):
         try:
             return db.create_dns_record(zone, data)
         except DirectoryError as exc:
             map_directory_error(exc)
 
     @app.get("/api/v1/certificates", response_model=list[CertificateRecord])
-    def list_certificates(_: Principal = Depends(require_admin), db: DirectoryProvider = Depends(get_directory)):
+    def list_certificates(_: Principal = Depends(require_permission("certificates.read")), db: DirectoryProvider = Depends(get_directory)):
         try:
             return db.list_certificates()
         except DirectoryError as exc:
             map_directory_error(exc)
 
     @app.post("/api/v1/certificates/requests", response_model=CertificateRequestResult, status_code=201)
-    def request_certificate(data: CertificateRequest, _: Principal = Depends(require_admin), db: DirectoryProvider = Depends(get_directory)):
+    def request_certificate(data: CertificateRequest, _: Principal = Depends(require_permission("certificates.write")), db: DirectoryProvider = Depends(get_directory)):
         try:
             return db.request_certificate(data)
         except DirectoryError as exc:
