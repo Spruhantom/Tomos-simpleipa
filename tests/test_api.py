@@ -142,6 +142,9 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(listed.status_code, 200)
         self.assertIn("dns-helper", [account["username"] for account in listed.json()])
         self.assertEqual(self.login_as("dns-helper", "a-long-secure-password").status_code, 200)
+        events = self.client.get("/api/v1/audit/events", headers=headers).json()
+        self.assertTrue(any(item["event"].get("event") == "administrator.change"
+                            and item["event"].get("target") == "dns-helper" for item in events))
 
     def test_non_super_admin_cannot_manage_administrators(self):
         accounts = self.configured_accounts()

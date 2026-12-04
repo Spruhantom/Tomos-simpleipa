@@ -59,5 +59,5 @@ controlled collector. If persistent audit writes fail, SimpleIPA emits a
 critical persistence-failure message to standard error; request handling remains
 available, so operators must alert on that message.
 
-The audit API currently has no dashboard viewer, retention-management UI or
-signed export workflow.
+The dashboard now includes a Super Admin-only audit viewer with integrity status.
+Retention management and signed export workflows remain future work.

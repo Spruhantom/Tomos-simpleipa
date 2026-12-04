@@ -25,7 +25,7 @@
 - [x] Add Super Admin-only administrator lifecycle management, password changes and all-session revocation
 - [x] Add persistent per-session logout/revocation to the API
 - [x] Add persistent hash-chained audit storage and administrator change events
-- [ ] Add externally anchored audit checkpoints, signed exports and dashboard audit viewer
+- [x] Add Super Admin dashboard for administrator accounts and audit history\n- [ ] Add externally anchored audit checkpoints and signed audit exports
 - [ ] Add replica and upgrade workflows
 
 ## Optional
