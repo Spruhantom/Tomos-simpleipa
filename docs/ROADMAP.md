@@ -22,7 +22,9 @@
 - [ ] Execute real Ubuntu/Debian client enrolment in the disposable VM lab
 - [x] Add structured, secret-safe API request audit events (unit-tested)
 - [x] Add configured multi-administrator roles and API permission enforcement (automated tests added)
-- [ ] Add Super Admin-only administrator lifecycle management, password changes and all-session revocation\n- [x] Add persistent per-session logout/revocation to the API\n- [ ] Add tamper-evident audit storage and administrator/role-change audit events
+- [ ] Add Super Admin-only administrator lifecycle management, password changes and all-session revocation
+- [x] Add persistent per-session logout/revocation to the API
+- [ ] Add tamper-evident audit storage and administrator/role-change audit events
 - [ ] Add replica and upgrade workflows
 
 ## Optional
