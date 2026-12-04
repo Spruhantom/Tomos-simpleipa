@@ -154,7 +154,7 @@ class ApiTests(unittest.TestCase):
         token = self.login().json()["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
         self.assertEqual(self.client.patch("/api/v1/admins/admin", headers=headers,
-                                           json={"enabled": False}).status_code, 409)
+                                           json={"enabled": False}).status_code, 400)
         created = self.client.post("/api/v1/admins", headers=headers, json={
             "username": "temporary", "password": "a-long-secure-password", "role": "read_only"
         })
