@@ -21,6 +21,7 @@ from .dns_types import DNSRecord, DNSRecordCreate, DNSZoneCreate
 from .certificate_types import CertificateRecord, CertificateRequest, CertificateRequestResult
 from .audit import actor_from_authorization, emit_api_event, new_request_id
 from .session_store import is_session_revoked, revoke_session
+from .admin_store import create_account, list_accounts, load_accounts, update_account
 
 
 password_hasher = PasswordHash.recommended()
@@ -29,6 +30,18 @@ password_hasher = PasswordHash.recommended()
 class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=128)
     password: str = Field(min_length=1, max_length=1024)
+
+
+class AdministratorCreate(BaseModel):
+    username: str = Field(min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9._-]+$")
+    password: str = Field(min_length=12, max_length=1024)
+    role: str
+
+
+class AdministratorUpdate(BaseModel):
+    password: str | None = Field(default=None, min_length=12, max_length=1024)
+    role: str | None = None
+    enabled: bool | None = None
 
 
 class DirectoryProvider(Protocol):
@@ -155,7 +168,7 @@ class Principal(BaseModel):
 ROLES = {"super_admin", "administrator", "dns_manager", "read_only"}
 PERMISSIONS = {
     "super_admin": {"users.read", "users.write", "groups.read", "groups.write",
-                    "dns.read", "dns.write", "certificates.read", "certificates.write"},
+                    "dns.read", "dns.write", "certificates.read", "certificates.write", "admins.manage"},
     "administrator": {"users.read", "users.write", "groups.read", "groups.write",
                       "dns.read", "dns.write", "certificates.read", "certificates.write"},
     "dns_manager": {"dns.read", "dns.write"},
@@ -197,6 +210,12 @@ def _jwt_settings() -> tuple[str, dict[str, dict[str, str]]]:
 
     if len(secret) < 32 or not accounts:
         raise HTTPException(status_code=503, detail="Administrator authentication is not configured securely")
+    try:
+        accounts = load_accounts(accounts)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="Administrator account store is unavailable") from exc
+    if not accounts:
+        raise HTTPException(status_code=503, detail="No enabled administrator accounts are configured")
     return secret, accounts
 
 
@@ -219,6 +238,8 @@ def require_principal(authorization: str | None = Header(default=None)) -> Princ
     if account is None:
         raise HTTPException(status_code=401, detail="Administrator account is no longer configured")
     if not isinstance(jti, str) or is_session_revoked(jti):
+        raise HTTPException(status_code=401, detail="Session has been revoked")
+    if claims.get("sv", account["session_version"]) != account["session_version"]:
         raise HTTPException(status_code=401, detail="Session has been revoked")
     return Principal(subject=subject, role=account["role"])
 
@@ -288,10 +309,50 @@ def create_app(directory: DirectoryProvider | None = None) -> FastAPI:
         now = datetime.now(timezone.utc)
         token = jwt.encode(
             {"sub": data.username, "iss": "simpleipa", "aud": "simpleipa-admin",
-             "jti": str(uuid4()), "iat": now, "exp": now + timedelta(minutes=15)},
+             "jti": str(uuid4()), "sv": account["session_version"],
+             "iat": now, "exp": now + timedelta(minutes=15)},
             secret, algorithm="HS256",
         )
         return {"access_token": token, "token_type": "bearer", "expires_in": 900}
+
+    @app.get("/api/v1/admins")
+    def get_administrators(_: Principal = Depends(require_permission("admins.manage"))):
+        return list_accounts()
+
+    @app.post("/api/v1/admins", status_code=201)
+    def add_administrator(data: AdministratorCreate,
+                          _: Principal = Depends(require_permission("admins.manage"))):
+        if data.role not in ROLES:
+            raise HTTPException(status_code=422, detail="Invalid administrator role")
+        try:
+            create_account(data.username, password_hasher.hash(data.password), data.role)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return next(account for account in list_accounts() if account["username"] == data.username)
+
+    @app.patch("/api/v1/admins/{username}")
+    def change_administrator(username: str, data: AdministratorUpdate,
+                              principal: Principal = Depends(require_permission("admins.manage"))):
+        if data.role is not None and data.role not in ROLES:
+            raise HTTPException(status_code=422, detail="Invalid administrator role")
+        if data.password is None and data.role is None and data.enabled is None:
+            raise HTTPException(status_code=422, detail="At least one administrator field must be changed")
+        if username == principal.subject and (
+            data.enabled is False or data.role not in (None, "super_admin")
+        ):
+            raise HTTPException(status_code=400, detail="You cannot disable or demote your own account")
+        try:
+            result = update_account(
+                username, role=data.role,
+                password_hash=password_hasher.hash(data.password) if data.password else None,
+                enabled=data.enabled,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Administrator not found") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"username": result["username"], "role": result["role"],
+                "enabled": bool(result["enabled"])}
 
     @app.post("/api/v1/auth/logout", status_code=204)
     def logout(principal: Principal = Depends(require_principal),
