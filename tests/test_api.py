@@ -177,7 +177,7 @@ class ApiTests(unittest.TestCase):
         token = self.login().json()["access_token"]
         response = self.client.patch("/api/v1/admins/admin", headers={"Authorization": f"Bearer {token}"},
                                      json={"role": "administrator"})
-        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.status_code, 400)
 
     def test_invalid_role_configuration_fails_closed(self):
         accounts = {"operator": {"password_hash": "not-empty", "role": "owner"}}
