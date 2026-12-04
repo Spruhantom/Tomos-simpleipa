@@ -228,7 +228,7 @@ def require_principal(authorization: str | None = Header(default=None)) -> Princ
         claims = jwt.decode(
             token, secret, algorithms=["HS256"], issuer="simpleipa",
             audience="simpleipa-admin",
-            options={"require": ["exp", "iat", "sub", "iss", "aud", "jti"]},
+            options={"require": ["exp", "iat", "sub", "iss", "aud", "jti", "sv"]},
         )
     except jwt.PyJWTError as exc:
         raise HTTPException(status_code=401, detail="Invalid or expired session") from exc
@@ -239,7 +239,7 @@ def require_principal(authorization: str | None = Header(default=None)) -> Princ
         raise HTTPException(status_code=401, detail="Administrator account is no longer configured")
     if not isinstance(jti, str) or is_session_revoked(jti):
         raise HTTPException(status_code=401, detail="Session has been revoked")
-    if claims.get("sv", account["session_version"]) != account["session_version"]:
+    if claims.get("sv") != account["session_version"]:
         raise HTTPException(status_code=401, detail="Session has been revoked")
     return Principal(subject=subject, role=account["role"])
 
