@@ -185,6 +185,24 @@ class ApiTests(unittest.TestCase):
             response = self.login_as("operator", "password")
             self.assertEqual(response.status_code, 503)
 
+    def test_super_admin_can_read_and_verify_audit_events(self):
+        token = self.login().json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+        verification = self.client.get("/api/v1/audit/verify", headers=headers)
+        self.assertEqual(verification.status_code, 200)
+        self.assertTrue(verification.json()["valid"])
+        events = self.client.get("/api/v1/audit/events?limit=20", headers=headers)
+        self.assertEqual(events.status_code, 200)
+        self.assertTrue(any(item["event"]["event"] == "api.request" for item in events.json()))
+
+    def test_non_super_admin_cannot_read_audit_events(self):
+        accounts = self.configured_accounts()
+        with patch.dict(os.environ, {"SIMPLEIPA_ADMIN_ACCOUNTS": json.dumps(accounts)}):
+            token = self.token_for("user-admin", "user-admin-password")
+        response = self.client.get("/api/v1/audit/events",
+                                   headers={"Authorization": f"Bearer {token}"})
+        self.assertEqual(response.status_code, 403)
+
     def test_logout_revokes_current_token_immediately(self):
         token = self.login().json()["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
