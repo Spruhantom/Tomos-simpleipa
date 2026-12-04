@@ -59,6 +59,10 @@ Backup preflight is non-mutating. Creation and restore require interactive confi
 
 The API supports multiple configured administrator accounts with Super Admin, Administrator, DNS Manager and Read Only roles. Role checks are enforced on every protected API route, and permissions are resolved from current server-side configuration rather than trusted from JWT claims. Configure `SIMPLEIPA_ADMIN_ACCOUNTS` with Argon2 password hashes; the legacy single-admin environment variables remain supported. The API also supports immediate per-session logout through a persistent SQLite revocation store (`SIMPLEIPA_SESSION_DB`). See [Multi-administrator RBAC](docs/MULTI-ADMIN-RBAC.md) for setup and permission boundaries. Super Admins can manage administrator accounts through the `/api/v1/admins` API; password and role changes invalidate existing sessions.
 
+## Administrator login protection
+
+Administrator login uses persistent account and peer-IP throttling with temporary cooldowns, generic failure responses and no trust in client-supplied forwarding headers. See [Administrator login protection](docs/LOGIN-PROTECTION.md) for policy, configuration and reverse-proxy guidance.
+
 ## API audit logging
 
 The API emits structured JSON audit events for management requests, including a verified actor (when authenticated), route template, status and server-generated request ID. Credentials, tokens, request bodies and query strings are deliberately excluded. Events go to standard error for collection by systemd/journald or the deployment log collector. See [API audit logging](docs/AUDIT-LOGGING.md) for the event format and operational limits.
