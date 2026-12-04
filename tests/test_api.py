@@ -1,5 +1,6 @@
 import json
 import os
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -15,7 +16,10 @@ class ApiTests(unittest.TestCase):
         self.directory = MemoryDirectory()
         self.app = create_app(self.directory)
         self.client = TestClient(self.app)
+        self.session_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.session_dir.cleanup)
         self.env = patch.dict(os.environ, {
+            "SIMPLEIPA_SESSION_DB": os.path.join(self.session_dir.name, "sessions.sqlite3"),
             "SIMPLEIPA_ADMIN_USERNAME": "admin",
             "SIMPLEIPA_ADMIN_PASSWORD_HASH": PasswordHash.recommended().hash("correct horse battery staple"),
             "SIMPLEIPA_JWT_SECRET": "test-secret-material-at-least-32-characters",
@@ -130,6 +134,21 @@ class ApiTests(unittest.TestCase):
         with patch.dict(os.environ, {"SIMPLEIPA_ADMIN_ACCOUNTS": json.dumps(accounts)}):
             response = self.login_as("operator", "password")
             self.assertEqual(response.status_code, 503)
+
+    def test_logout_revokes_current_token_immediately(self):
+        token = self.login().json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+        self.assertEqual(self.client.get("/api/v1/users", headers=headers).status_code, 200)
+        response = self.client.post("/api/v1/auth/logout", headers=headers)
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(self.client.get("/api/v1/users", headers=headers).status_code, 401)
+
+    def test_logout_revocation_is_shared_across_app_instances(self):
+        token = self.login().json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+        self.assertEqual(self.client.post("/api/v1/auth/logout", headers=headers).status_code, 204)
+        second_client = TestClient(create_app(MemoryDirectory()))
+        self.assertEqual(second_client.get("/api/v1/users", headers=headers).status_code, 401)
 
     def test_wrong_password_rejected(self):
         response = self.client.post("/api/v1/auth/login", json={"username": "admin", "password": "wrong"})
