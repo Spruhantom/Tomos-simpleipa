@@ -6,7 +6,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from pwdlib import PasswordHash
 
-from simpleipa.api import MemoryDirectory, create_app, require_admin
+from simpleipa.api import MemoryDirectory, create_app
 from simpleipa.freeipa import FreeIPADirectory
 
 
