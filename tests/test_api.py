@@ -225,6 +225,21 @@ class ApiTests(unittest.TestCase):
         response = self.client.post("/api/v1/auth/login", json={"username": "admin", "password": "wrong"})
         self.assertEqual(response.status_code, 401)
 
+    def test_repeated_failures_temporarily_throttle_valid_account_login(self):
+        with patch.dict(os.environ, {
+            "SIMPLEIPA_LOGIN_ACCOUNT_FAILURES": "2",
+            "SIMPLEIPA_LOGIN_IP_FAILURES": "20",
+            "SIMPLEIPA_LOGIN_WINDOW_SECONDS": "300",
+            "SIMPLEIPA_LOGIN_LOCK_SECONDS": "120",
+        }):
+            first = self.login_as("admin", "wrong-one")
+            second = self.login_as("admin", "wrong-two")
+            blocked_valid = self.login()
+        self.assertEqual(first.status_code, 401)
+        self.assertEqual(second.status_code, 401)
+        self.assertEqual(blocked_valid.status_code, 401)
+        self.assertEqual(first.json()["detail"], blocked_valid.json()["detail"])
+
     def test_management_requires_bearer_token(self):
         self.assertEqual(self.client.get("/api/v1/users").status_code, 401)
 

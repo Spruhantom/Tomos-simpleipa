@@ -9,3 +9,13 @@
 - Back up supported configuration and directory state before disruptive operations.
 - Do not silently disable SELinux, firewalls, certificate validation or time checks.
 - Treat DNS and time synchronisation as authentication-critical prerequisites.
+
+
+## Administrator login throttling
+
+- Apply persistent, transactional failure counters per normalised username and direct peer IP.
+- Use bounded rolling windows and temporary cooldowns; never permanently lock an administrator through failed login attempts.
+- Return generic authentication failures for unknown usernames, incorrect passwords and active throttles.
+- Ignore client-supplied forwarding headers. Reverse-proxy deployments must restrict direct API access and overwrite forwarded headers.
+- Store only hashes of account/IP throttle keys in the protected SQLite database.
+- Keep network-level rate limiting and monitoring in place as additional defence.
