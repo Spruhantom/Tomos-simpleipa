@@ -8,7 +8,7 @@ from typing import Protocol
 from uuid import uuid4
 
 import jwt
-from fastapi import Depends, FastAPI, Header, HTTPException, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pwdlib import PasswordHash
 from pydantic import BaseModel, Field
 
@@ -23,6 +23,7 @@ from .audit import (actor_from_authorization, emit_api_event, emit_administrator
                     list_audit_events, verify_audit_chain, new_request_id)
 from .session_store import is_session_revoked, revoke_session
 from .admin_store import create_account, list_accounts, load_accounts, update_account
+from .login_protection import (clear_login_failures, is_rate_limited, record_login_failure)
 
 
 password_hasher = PasswordHash.recommended()
@@ -302,11 +303,20 @@ def create_app(directory: DirectoryProvider | None = None) -> FastAPI:
         return {"status": "ok", "service": "simpleipa-api"}
 
     @app.post("/api/v1/auth/login")
-    def login(data: LoginRequest):
+    def login(data: LoginRequest, request: Request):
         secret, accounts = _jwt_settings()
         account = accounts.get(data.username)
-        if account is None or not password_hasher.verify(data.password, account["password_hash"]):
+        # Never trust X-Forwarded-For here: it is client-controlled unless a
+        # separately configured, network-restricted proxy boundary is added.
+        client_ip = request.client.host if request.client else "unknown"
+        limited = is_rate_limited(data.username, client_ip)
+        # Verify a real hash for unknown users too, reducing username timing leaks.
+        verification_hash = account["password_hash"] if account else next(iter(accounts.values()))["password_hash"]
+        password_valid = password_hasher.verify(data.password, verification_hash)
+        if limited or account is None or not password_valid:
+            record_login_failure(data.username, client_ip)
             raise HTTPException(status_code=401, detail="Invalid username or password")
+        clear_login_failures(data.username, client_ip)
         now = datetime.now(timezone.utc)
         token = jwt.encode(
             {"sub": data.username, "iss": "simpleipa", "aud": "simpleipa-admin",
