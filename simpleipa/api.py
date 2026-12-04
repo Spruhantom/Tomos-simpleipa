@@ -19,7 +19,8 @@ from .api_types import (
 from .freeipa import FreeIPADirectory
 from .dns_types import DNSRecord, DNSRecordCreate, DNSZoneCreate
 from .certificate_types import CertificateRecord, CertificateRequest, CertificateRequestResult
-from .audit import actor_from_authorization, emit_api_event, new_request_id
+from .audit import (actor_from_authorization, emit_api_event, emit_administrator_event,
+                    list_audit_events, verify_audit_chain, new_request_id)
 from .session_store import is_session_revoked, revoke_session
 from .admin_store import create_account, list_accounts, load_accounts, update_account
 
@@ -328,7 +329,12 @@ def create_app(directory: DirectoryProvider | None = None) -> FastAPI:
             create_account(data.username, password_hasher.hash(data.password), data.role)
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        return next(account for account in list_accounts() if account["username"] == data.username)
+        created = next(account for account in list_accounts() if account["username"] == data.username)
+        emit_administrator_event(
+            actor=_.subject, action="created", target=data.username,
+            after={"username": data.username, "role": data.role, "enabled": True},
+        )
+        return created
 
     @app.patch("/api/v1/admins/{username}")
     def change_administrator(username: str, data: AdministratorUpdate,
@@ -341,6 +347,8 @@ def create_app(directory: DirectoryProvider | None = None) -> FastAPI:
             data.enabled is False or data.role not in (None, "super_admin")
         ):
             raise HTTPException(status_code=400, detail="You cannot disable or demote your own account")
+        before = next((account for account in list_accounts()
+                       if account["username"] == username), None)
         try:
             result = update_account(
                 username, role=data.role,
@@ -351,8 +359,24 @@ def create_app(directory: DirectoryProvider | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Administrator not found") from exc
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        after = {"username": result["username"], "role": result["role"],
+                  "enabled": bool(result["enabled"]),
+                  "password_changed": data.password is not None}
+        emit_administrator_event(actor=principal.subject, action="updated",
+                                 target=username, before=before, after=after)
         return {"username": result["username"], "role": result["role"],
                 "enabled": bool(result["enabled"])}
+
+    @app.get("/api/v1/audit/events")
+    def get_audit_events(limit: int = 100,
+                         _: Principal = Depends(require_permission("admins.manage"))):
+        if limit < 1 or limit > 500:
+            raise HTTPException(status_code=422, detail="Limit must be between 1 and 500")
+        return list_audit_events(limit)
+
+    @app.get("/api/v1/audit/verify")
+    def check_audit_integrity(_: Principal = Depends(require_permission("admins.manage"))):
+        return verify_audit_chain()
 
     @app.post("/api/v1/auth/logout", status_code=204)
     def logout(principal: Principal = Depends(require_principal),

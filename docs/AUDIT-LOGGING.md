@@ -1,8 +1,9 @@
 # API audit logging
 
-SimpleIPA emits one structured JSON event for each request under `/api/v1/`.
-Events are written as JSON lines to standard error so systemd/journald or the
-deployment's log collector can persist and forward them.
+SimpleIPA emits one structured JSON event for each request under `/api/v1/` and
+additional security events for administrator account changes. Events are written
+as JSON lines to standard error and appended to a persistent SHA-256 hash chain
+in the protected SQLite database configured by `SIMPLEIPA_SESSION_DB`.
 
 ## Event fields
 
@@ -34,6 +35,29 @@ policy. Restrict audit-log access: actor names, route usage and status codes are
 still security-relevant metadata. Configure the service manager or log collector
 to retain the stream according to the organisation's audit policy.
 
-This increment provides request-level audit visibility. It does not yet provide
-tamper-evident storage, a dashboard viewer, per-object before/after diffs,
-retention management, export signing or a multi-administrator role model.
+## Integrity chain
+
+Each event is serialized as canonical JSON and stored with the preceding event's
+hash and its own SHA-256 digest. Inserts are serialized in SQLite transactions.
+Changing an event, changing its predecessor hash, reordering entries or deleting
+an interior entry is detected by the verifier. The chain includes API request
+metadata and administrator create/update events. Administrator change events
+record actor, target, action and safe before/after fields; passwords and password
+hashes are never recorded.
+
+Super Admins can inspect the latest events with `GET /api/v1/audit/events?limit=100`
+and verify the complete chain with `GET /api/v1/audit/verify`. The event API
+returns at most 500 entries per request. Verification reports the first failing
+sequence and the current chain head hash when valid.
+
+The hash chain is tamper-evident, not tamper-proof. A privileged attacker who
+can rewrite the database can also truncate the chain or recompute every hash.
+For stronger assurance, periodically export and independently sign or store the
+chain head in a separate security domain. Back up the SQLite database, restrict
+its filesystem permissions and forward the JSON log stream to a separately
+controlled collector. If persistent audit writes fail, SimpleIPA emits a
+critical persistence-failure message to standard error; request handling remains
+available, so operators must alert on that message.
+
+The audit API currently has no dashboard viewer, retention-management UI or
+signed export workflow.

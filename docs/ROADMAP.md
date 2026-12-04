@@ -24,7 +24,8 @@
 - [x] Add configured multi-administrator roles and API permission enforcement (automated tests added)
 - [x] Add Super Admin-only administrator lifecycle management, password changes and all-session revocation
 - [x] Add persistent per-session logout/revocation to the API
-- [ ] Add tamper-evident audit storage and administrator/role-change audit events
+- [x] Add persistent hash-chained audit storage and administrator change events
+- [ ] Add externally anchored audit checkpoints, signed exports and dashboard audit viewer
 - [ ] Add replica and upgrade workflows
 
 ## Optional
