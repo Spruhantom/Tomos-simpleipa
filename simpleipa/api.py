@@ -313,7 +313,11 @@ def create_app(directory: DirectoryProvider | None = None) -> FastAPI:
         # Verify a real hash for unknown users too, reducing username timing leaks.
         verification_hash = account["password_hash"] if account else next(iter(accounts.values()))["password_hash"]
         password_valid = password_hasher.verify(data.password, verification_hash)
-        if limited or account is None or not password_valid:
+        if limited:
+            # Do not extend an active cooldown on every rejected request; otherwise
+            # repeated traffic could keep an account or shared IP locked forever.
+            raise HTTPException(status_code=401, detail="Invalid username or password")
+        if account is None or not password_valid:
             record_login_failure(data.username, client_ip)
             raise HTTPException(status_code=401, detail="Invalid username or password")
         clear_login_failures(data.username, client_ip)

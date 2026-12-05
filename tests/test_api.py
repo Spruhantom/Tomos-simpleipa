@@ -240,6 +240,13 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(blocked_valid.status_code, 401)
         self.assertEqual(first.json()["detail"], blocked_valid.json()["detail"])
 
+    def test_requests_during_active_cooldown_do_not_add_more_failures(self):
+        with patch("simpleipa.api.is_rate_limited", return_value=True), \
+             patch("simpleipa.api.record_login_failure") as record_failure:
+            response = self.login()
+        self.assertEqual(response.status_code, 401)
+        record_failure.assert_not_called()
+
     def test_management_requires_bearer_token(self):
         self.assertEqual(self.client.get("/api/v1/users").status_code, 401)
 
